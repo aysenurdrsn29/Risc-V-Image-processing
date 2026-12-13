@@ -65,6 +65,22 @@ filesets:
       - rtl/fpga/top_artys7.sv
     file_type: systemVerilogSource
 
+  files_xilinx_zedboard:
+    depend:
+      - lowrisc:ibex:rv_timer
+      - lowrisc:ibex:fpga_xilinx_shared
+    files:
+      - rtl/fpga/top_zedboard.sv
+    file_type: systemVerilogSource
+
+  files_xilinx_zedboard_cam:
+    depend:
+      - lowrisc:ibex:rv_timer
+      - lowrisc:ibex:fpga_xilinx_shared
+    files:
+      - rtl/fpga/top_zedboard_cam.sv
+    file_type: systemVerilogSource
+
   files_sonata:
     depend:
       - lowrisc:ibex:rv_timer
@@ -130,7 +146,23 @@ filesets:
       - data/pins_sonata.xdc
     file_type: xdc
 
+  files_constraints_zedboard:
+    files:
+      - data/pins_zedboard.xdc
+    file_type: xdc
+
+  files_constraints_zedboard_cam:
+    files:
+      - data/pins_zedboard_cam.xdc
+    file_type: xdc
+
 parameters:
+  CamInitFile:
+    datatype: str
+    description: OV5640 register table (.mem), absolute path
+    default: "ov5640_init.mem"
+    paramtype: vlogparam
+
   # XXX: This parameter needs to be absolute, or relative to the *.runs/synth_1
   # directory. It's best to pass it as absolute path when invoking fusesoc, e.g.
   # --SRAMInitFile=$PWD/sw/led/led.vmem
@@ -271,6 +303,36 @@ targets:
     parameters:
       - SRAMInitFile
       - PRIM_DEFAULT_IMPL=prim_pkg::ImplXilinx
+      
+  synth_zedboard:
+    <<: *default_target
+    default_tool: vivado
+    filesets_append:
+      - files_xilinx_zedboard
+      - files_constraints_zedboard
+    toplevel: top_zedboard
+    tools:
+      vivado:
+        part: "xc7z020clg484-1"
+    parameters:
+      - SRAMInitFile
+      - PRIM_DEFAULT_IMPL=prim_pkg::ImplXilinx
+
+  synth_zedboard_cam:
+    <<: *default_target
+    default_tool: vivado
+    filesets_append:
+      - files_xilinx_zedboard_cam
+      - files_constraints_zedboard_cam
+    toplevel: top_zedboard_cam
+    tools:
+      vivado:
+        part: "xc7z020clg484-1"
+    parameters:
+      - SRAMInitFile
+      - CamInitFile
+      - PRIM_DEFAULT_IMPL=prim_pkg::ImplXilinx
+
 
   sim:
     <<: *default_target
@@ -293,6 +355,7 @@ targets:
           - '-LDFLAGS "-pthread -lutil -lelf"'
           - "-Wall"
           - "-Wwarn-IMPERFECTSCH"
+          - "-Wno-fatal" # older Verilator (4.x) gives extra warnings on camera files
           # RAM primitives wider than 64bit (required for ECC) fail to build in
           # Verilator without increasing the unroll count (see Verilator#1266)
           - "--unroll-count 72"

@@ -20,6 +20,13 @@ filesets:
       - rtl/system/uart.sv
       - rtl/system/spi_host.sv
       - rtl/system/spi_top.sv
+      # CAMERA
+      - rtl/camera/cam_regs.sv
+      - rtl/camera/sccb_master.sv
+      - rtl/camera/ov5640_init.sv
+      - rtl/camera/dvp_capture.sv
+      - rtl/camera/frame_buffer.sv
+      - rtl/camera/vga_frame.sv
     file_type: systemVerilogSource
 
 targets:

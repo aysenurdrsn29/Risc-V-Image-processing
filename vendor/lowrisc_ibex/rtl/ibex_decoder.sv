@@ -591,6 +591,17 @@ module ibex_decoder #(
         endcase
       end
 
+      // CUSTOM: R-type, rd = op(rs1, rs2). funct7 = 0, funct3 selects the operation.
+      OPCODE_CUSTOM0: begin
+        rf_ren_a_o = 1'b1;
+        rf_ren_b_o = 1'b1;
+        rf_we      = 1'b1;
+        unique case ({instr[31:25], instr[14:12]})
+          {7'b000_0000, 3'b000}: illegal_insn = 1'b0;   // popcount
+          default:               illegal_insn = 1'b1;
+        endcase
+      end
+
       OPCODE_SYSTEM: begin
         if (instr[14:12] == 3'b000) begin
           // non CSR related SYSTEM instructions
@@ -1160,6 +1171,16 @@ module ibex_decoder #(
               alu_operator_o     = ALU_ADD;
             end
           end
+          default: ;
+        endcase
+      end
+
+      // CUSTOM: ALU operation for each funct3
+      OPCODE_CUSTOM0: begin
+        alu_op_a_mux_sel_o = OP_A_REG_A;
+        alu_op_b_mux_sel_o = OP_B_REG_B;
+        unique case (instr_alu[14:12])
+          3'b000:  alu_operator_o = ALU_CUSTOM_POPCOUNT;
           default: ;
         endcase
       end

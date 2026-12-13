@@ -1316,10 +1316,33 @@ module ibex_alu #(
   // Result mux //
   ////////////////
 
+  ////////////////////////////////////////
+  // CUSTOM: our custom instruction unit //
+  ////////////////////////////////////////
+  logic [2:0]  custom_funct3;
+  logic [31:0] custom_result;
+
+  always_comb begin
+    unique case (operator_i)
+      ALU_CUSTOM_POPCOUNT: custom_funct3 = 3'b000;
+      default:             custom_funct3 = 3'b111;
+    endcase
+  end
+
+  ibex_custom_unit custom_unit_i (
+    .funct3_i   (custom_funct3),
+    .operand_a_i(operand_a_i),
+    .operand_b_i(operand_b_i),
+    .result_o   (custom_result)
+  );
+
   always_comb begin
     result_o   = '0;
 
     unique case (operator_i)
+      // CUSTOM
+      ALU_CUSTOM_POPCOUNT: result_o = custom_result;
+
       // Bitwise Logic Operations (negate: RV32B)
       ALU_XOR,  ALU_XNOR,
       ALU_OR,   ALU_ORN,

@@ -32,6 +32,16 @@ module ibex_demo_system #(
   output logic                spi_tx_o,
   output logic                spi_sck_o,
 
+  // CAMERA: frame buffer read port (BRAM 2, same clock as the system)
+  output logic [14:0]         frame_addr_o,
+  input  logic [31:0]         frame_rdata_i,
+  // CAMERA: control and status
+  output logic                cam_freeze_o,
+  input  logic                cam_frame_ready_i,
+  input  logic                cam_init_done_i,
+  input  logic                cam_init_err_i,
+  input  logic [15:0]         cam_chip_id_i,
+
   input  logic        tck_i,    // JTAG test clock pad
   input  logic        tms_i,    // JTAG test mode select pad
   input  logic        trst_ni,  // JTAG test reset pad
@@ -67,6 +77,15 @@ module ibex_demo_system #(
   parameter logic [31:0] SPI_START      = 32'h80004000;
   parameter logic [31:0] SPI_MASK       = ~(SPI_SIZE-1);
 
+  // CAMERA: control register and frozen frame (320x240 bytes, read only)
+  localparam logic [31:0] CAM_SIZE      =   4 * 1024; //   4 KiB
+  localparam logic [31:0] CAM_START     = 32'h80005000;
+  localparam logic [31:0] CAM_MASK      = ~(CAM_SIZE-1);
+
+  localparam logic [31:0] FRAME_SIZE    = 128 * 1024; // 128 KiB window (76800 bytes used)
+  localparam logic [31:0] FRAME_START   = 32'h80100000;
+  localparam logic [31:0] FRAME_MASK    = ~(FRAME_SIZE-1);
+
   parameter logic [31:0] SIM_CTRL_SIZE  =  1 * 1024; //  1 KiB
   parameter logic [31:0] SIM_CTRL_START = 32'h20000;
   parameter logic [31:0] SIM_CTRL_MASK  = ~(SIM_CTRL_SIZE-1);
@@ -89,10 +108,12 @@ module ibex_demo_system #(
     Timer,
     Spi,
     SimCtrl,
+    Cam,        // CAMERA
+    Frame,      // CAMERA
     DbgDev
   } bus_device_e;
 
-  localparam int NrDevices = DBG ? 8 : 7;
+  localparam int NrDevices = DBG ? 10 : 9;   // CAMERA: was 8 : 7
   localparam int NrHosts   = DBG ? 2 : 1;
 
   // Interrupts.
@@ -164,6 +185,10 @@ module ibex_demo_system #(
   assign cfg_device_addr_mask[Spi]     = SPI_MASK;
   assign cfg_device_addr_base[SimCtrl] = SIM_CTRL_START;
   assign cfg_device_addr_mask[SimCtrl] = SIM_CTRL_MASK;
+  assign cfg_device_addr_base[Cam]     = CAM_START;     // CAMERA
+  assign cfg_device_addr_mask[Cam]     = CAM_MASK;
+  assign cfg_device_addr_base[Frame]   = FRAME_START;   // CAMERA
+  assign cfg_device_addr_mask[Frame]   = FRAME_MASK;
 
   if (DBG) begin : g_dbg_device_cfg
     assign cfg_device_addr_base[DbgDev] = DEBUG_START;
@@ -178,6 +203,8 @@ module ibex_demo_system #(
   assign device_err[Uart]    = 1'b0;
   assign device_err[Spi]     = 1'b0;
   assign device_err[SimCtrl] = 1'b0;
+  assign device_err[Cam]     = 1'b0;   // CAMERA
+  assign device_err[Frame]   = 1'b0;   // CAMERA
 
   bus #(
     .NrDevices    ( NrDevices ),
@@ -400,6 +427,36 @@ module ibex_demo_system #(
 
     .byte_data_o() // Unused.
   );
+
+  // CAMERA: control register
+  cam_regs u_cam_regs (
+    .clk_i (clk_sys_i),
+    .rst_ni(rst_sys_ni),
+
+    .device_req_i   (device_req[Cam]),
+    .device_addr_i  (device_addr[Cam]),
+    .device_we_i    (device_we[Cam]),
+    .device_be_i    (device_be[Cam]),
+    .device_wdata_i (device_wdata[Cam]),
+    .device_rvalid_o(device_rvalid[Cam]),
+    .device_rdata_o (device_rdata[Cam]),
+
+    .freeze_o     (cam_freeze_o),
+    .frame_ready_i(cam_frame_ready_i),
+    .init_done_i  (cam_init_done_i),
+    .init_err_i   (cam_init_err_i),
+    .chip_id_i    (cam_chip_id_i)
+  );
+
+  // CAMERA: frozen frame. The BRAM outside reads at frame_addr_o on every clock,
+  // so its data is ready one clock after the request, as the bus expects. Writes are ignored.
+  assign frame_addr_o         = device_addr[Frame][16:2];
+  assign device_rdata[Frame]  = frame_rdata_i;
+
+  always @(posedge clk_sys_i or negedge rst_sys_ni) begin
+    if (!rst_sys_ni) device_rvalid[Frame] <= 1'b0;
+    else             device_rvalid[Frame] <= device_req[Frame];
+  end
 
   `ifdef VERILATOR
     simulator_ctrl #(

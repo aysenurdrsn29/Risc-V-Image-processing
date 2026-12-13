@@ -50,5 +50,7 @@ targets:
       - target_synth_nexysa7 ? (files_xilinx_bscane_tap)
       - target_synth_artys7-25 ? (files_xilinx_bscane_tap)
       - target_synth_artys7-50 ? (files_xilinx_bscane_tap)
+      - target_synth_zedboard ? (files_xilinx_bscane_tap)
+      - target_synth_zedboard_cam ? (files_xilinx_bscane_tap)
       - target_synth_sonata ? (files_jtag_tap)
       - tool_verilator ? (files_jtag_tap)
