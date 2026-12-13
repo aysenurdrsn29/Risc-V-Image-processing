@@ -1,3 +1,93 @@
+# RISC-V Image Processing Accelerator on Ibex (MEF Capstone)
+
+Senior design project, MEF University (EE 490 / COMP 491).
+Team: Ayşenur Dursun, Beste Coşkun, Efe Murathan Şahin, Ali Egemen Bilak.
+Advisors: Tuba Ayhan, Muhittin Gökmen.
+
+We speed up image processing on a small RISC-V core (lowRISC Ibex) running on a ZedBoard.
+The demo application recognises historic buildings (İstiklal / Galata) from a camera image.
+We compare three designs: plain software, custom instructions, and separate hardware blocks,
+and measure cycles, run time and FPGA resources (LUT, FF, BRAM, DSP) for each.
+
+This repository is based on [lowRISC ibex-demo-system](https://github.com/lowRISC/ibex-demo-system)
+(Apache 2.0). The original README follows below our section.
+
+## What we added
+
+| Path | What it does |
+|---|---|
+| `rtl/camera/sccb_master.sv` | SCCB (I2C-like) master that writes OV5640 registers |
+| `rtl/camera/ov5640_init.sv` | Reads the register table and configures the camera at power-up |
+| `rtl/camera/mem/` | OV5640 register tables (`ov5640_init.mem`, `ov5640_colorbar.mem`) and `gen_tables.py` that generates them |
+| `rtl/camera/dvp_capture.sv` | Captures the camera's DVP output (YUYV), keeps the Y (gray) bytes, 320x240 |
+| `rtl/camera/frame_buffer.sv` | Dual-clock BRAM frame buffer |
+| `rtl/camera/vga_frame.sv` | Shows the frame on VGA (640x480, each pixel drawn 2x2) |
+| `rtl/camera/cam_regs.sv` | Camera control/status register on the Ibex bus |
+| `rtl/camera/cam_test_top.sv` | Standalone camera test without Ibex (chip ID on LEDs, image on VGA) |
+| `rtl/camera/tb/` | Icarus testbenches for the camera blocks |
+| `rtl/fpga/top_zedboard.sv`, `data/pins_zedboard.xdc` | ZedBoard top and pins (Ibex only) |
+| `rtl/fpga/top_zedboard_cam.sv`, `data/pins_zedboard_cam.xdc` | ZedBoard top with Ibex + camera + VGA |
+| `rtl/system/ibex_demo_system.sv` | Bus extended with the camera register and the frame buffer |
+| `vendor/lowrisc_ibex/rtl/ibex_custom_unit.sv` | Our custom instruction unit (POPCOUNT) |
+| `vendor/lowrisc_ibex/rtl/ibex_pkg.sv`, `ibex_decoder.sv`, `ibex_alu.sv` | Changed to decode and execute the CUSTOM-0 instruction |
+| `rtl/custom/tb/tb_custom_unit.sv` | Testbench for the custom unit |
+| `sw/c/common/camera.h`, `sw/c/common/custom_insn.h` | C helpers for the camera and the custom instruction |
+| `sw/c/demo/cam_test/` | Reads the camera status and a full frame from Ibex |
+| `sw/c/demo/popcount_test/` | Checks POPCOUNT against software and measures the speed-up |
+| `sw/c/demo/img_bench/`, `sift_conv/`, `my_first/` | Image processing benchmarks (Gaussian, Sobel, Hamming) in C |
+| `dv/verilator/top_verilator.sv`, `frame_test.mem` | Simulation top with a fake camera and a test image |
+
+FuseSoC targets: `sim` (Verilator), `synth_zedboard` (Ibex only), `synth_zedboard_cam` (Ibex + camera + VGA).
+
+### Memory map additions
+
+| Address | Size | Device |
+|---|---|---|
+| `0x80005000` | 4 KB | Camera register. Write bit 0 = freeze. Read = `{chip_id[31:16], init_err, init_done, frame_ready, freeze}` |
+| `0x80100000` | 128 KB | Frame buffer, 320x240 gray pixels, 4 pixels per 32-bit word (pixel 4k in bits [7:0]) |
+
+### Custom instruction
+
+| Instruction | Encoding | C usage |
+|---|---|---|
+| `POPCOUNT rd, rs1` | opcode `0x0B` (CUSTOM-0), R-type, funct3 = 0, funct7 = 0 | `popcount_hw(x)` from `custom_insn.h` |
+
+## How to build and test
+
+Setup (Python venv, Verilator, RISC-V toolchain) is the same as in the original README below.
+
+```bash
+# 1. Build the simulator
+source .venv/bin/activate
+fusesoc --cores-root=. run --target=sim --tool=verilator --setup --build lowrisc:ibex:demo_system
+
+# 2. Build the programs
+mkdir -p sw/c/build && cd sw/c/build && cmake .. && make && cd ../../..
+
+# 3. Run a test (from the repository root), output goes to uart0.log
+./build/lowrisc_ibex_demo_system_0/sim-verilator/Vtop_verilator \
+  --meminit=ram,./sw/c/build/demo/popcount_test/popcount_test -c 40000000
+cat uart0.log
+```
+
+Replace `popcount_test` with `cam_test` for the camera test.
+
+For the ZedBoard, prepare the Vivado project with
+`fusesoc --cores-root=. run --build-root=build_zed --setup --target=synth_zedboard_cam lowrisc:ibex:demo_system`
+and open `build_zed/synth_zedboard_cam-vivado/lowrisc_ibex_demo_system_0.tcl` in Vivado.
+
+## Results so far (simulation)
+
+| Test | Result |
+|---|---|
+| `popcount_test` | All values match. Hamming distance 3,425,622 cycles (software) vs 2,213,206 cycles (POPCOUNT), 1.55x faster |
+| `cam_test` | Camera register and full 320x240 frame read correctly, 0 pixel errors |
+| `img_bench` | Gaussian 3x3: 713,526 cycles, Sobel: 946,575 cycles, Hamming: 444,332 cycles (software baseline) |
+
+Still to do: Vivado resource and timing numbers, camera test on the board, BLE link to the PC (ESP32).
+
+---
+
 # Ibex Demo System
 
 ![Ibex demo system block diagram](doc/IbexDemoSystemBlockDiagram.png "Ibex demo system block diagram with in the center an Ibex processor connected by a memory bus to the RAM, GPIO, SPI, UART and debug module. Switches, buttons and LEDs are connected to the GPIO. The LCD is driven by SPI. The UART is used for a serial console. Finally, the debug module is used to drive the JTAG.")
